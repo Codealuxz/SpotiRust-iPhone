@@ -1,0 +1,9 @@
+{
+  "appId": "fr.codealuxz.spotirust",
+  "appName": "SpotiRust",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0e0f10"
+  }
+}

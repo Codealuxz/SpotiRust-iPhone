@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vue effets</title>
+</head>
+<body>
+<div id="root" style="padding-top:60px"></div>
+<script>addEventListener("error",(e)=>fetch("http://127.0.0.1:5322/log",{method:"POST",body:"view "+e.message+" "+e.filename+":"+e.lineno}));addEventListener("unhandledrejection",(e)=>fetch("http://127.0.0.1:5322/log",{method:"POST",body:"view rej "+e.reason}));</script>
+<script type="module">
+import '../../src/styles/base.css';
+import '../../src/styles/app.css';
+import '../../src/styles/fx.css';
+import { sanitizeSettings } from '../../src/lib/fx.js';
+import { createFxView } from '../../src/views/fx-view.js';
+import { engineStatus } from '../../src/lib/fx-chain.js';
+let settings = sanitizeSettings({ bass: 6, reverb: 0.3, width: -0.4, gains: { 8: [4, 2, 0, -3, 0, 2, 5, 6] } });
+const view = createFxView({ getSettings: () => settings, setSettings: (next) => { settings = sanitizeSettings(next); } });
+document.getElementById('root').append(view.el);
+const mode = new URLSearchParams(location.search).get('mode');
+if (mode) engineStatus.update({ mode, reason: 'moteur non chargé (blob : test)', context: 'running', sampleRate: 48000 });
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[package]
+name = "spotirust_dsp"
+version = "0.1.0"
+edition = "2024"
+description = "Moteur d'effets de SpotiRust bureau (dsp.rs, params.rs) exposé en C pour le lecteur iOS"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 1
+panic = "abort"

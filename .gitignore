@@ -1,0 +1,16 @@
+node_modules/
+.env
+tools/out/
+dist/
+ios/App/Pods/
+android/.gradle/
+.DS_Store
+.claude/
+native-dsp/target/
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+xcuserdata/
+DerivedData/
+*.log
+tools/opus-test/sample.webm

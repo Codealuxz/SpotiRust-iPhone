@@ -1,0 +1,4 @@
+module SpotiRustDSP {
+    header "spotirust_dsp.h"
+    export *
+}

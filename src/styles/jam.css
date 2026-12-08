@@ -1,0 +1,86 @@
+.jam-panel { max-height: calc(100% - var(--safe-top) - 24px); overflow-y: auto; overscroll-behavior: contain; }
+.jam-sheet-inner { display: grid; gap: 14px; padding: 0 12px 4px; }
+.jam-head { display: flex; align-items: center; gap: 10px; color: var(--accent); }
+.jam-title { margin: 0; flex: 1; font: 800 22px/1.2 var(--body); color: var(--text); }
+.jam-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--groove); transition: background-color 240ms var(--ease), transform 300ms var(--spring); }
+.jam-dot.is-on { background: var(--accent); animation: jam-beat 1800ms var(--ease) infinite; }
+.jam-dot.is-busy { background: var(--muted); animation: pulse 700ms var(--ease) infinite alternate; }
+
+.jam-body { display: grid; gap: 14px; }
+.jam-step { animation: fade-up 380ms var(--ease) backwards; }
+.jam-body > :nth-child(2) { animation-delay: 40ms; }
+.jam-body > :nth-child(3) { animation-delay: 80ms; }
+.jam-body > :nth-child(4) { animation-delay: 120ms; }
+.jam-body > :nth-child(5) { animation-delay: 160ms; }
+.jam-body > :nth-child(6) { animation-delay: 200ms; }
+.jam-body.is-calm > *, .jam-body.is-calm .jam-letter, .jam-body.is-calm .jam-member { animation: none; }
+
+.jam-body .field-input { width: 100%; color: var(--text); font-size: 16px; }
+.jam-create { width: 100%; }
+.jam-create .icon { transition: transform 260ms var(--spring); }
+.jam-create:active .icon { transform: rotate(90deg); }
+
+.jam-rule { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 13px; font-weight: 600; }
+.jam-rule::before, .jam-rule::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.jam-join { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.jam-code-input { font-family: var(--mono); font-size: 18px; letter-spacing: .32em; text-transform: uppercase; }
+.jam-code-input::placeholder { color: var(--faint); letter-spacing: .32em; }
+
+.jam-error {
+  display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 11px 14px; border-radius: 14px;
+  background: rgba(255, 122, 89, .12); color: var(--danger); font-size: 14px; line-height: 1.4;
+  animation: fade-up 300ms var(--ease) both;
+}
+.jam-error .icon { flex: none; margin-top: 1px; animation: menu-pop 380ms var(--spring) 80ms backwards; }
+
+.jam-wait { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 120px; margin: 0; color: var(--muted); font-size: 15px; }
+.jam-spinner { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 800ms linear infinite; }
+
+.jam-code-card { display: grid; gap: 12px; padding: 16px; border-radius: var(--card-radius); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.jam-code { display: flex; justify-content: center; gap: 8px; }
+.jam-letter {
+  display: grid; place-items: center; width: 42px; height: 52px; border-radius: 12px; background: var(--raised);
+  font: 700 26px/1 var(--mono); color: var(--accent);
+  animation: jam-letter-in 460ms var(--spring) backwards; animation-delay: calc(var(--i, 0) * 50ms + 80ms);
+}
+.jam-code-actions { display: flex; gap: 10px; }
+.jam-small { flex: 1; min-height: 40px; padding: 0 14px; font-size: 14px; }
+
+.jam-members-head { margin: 4px 2px -4px; }
+.jam-members { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.jam-member {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; border-radius: 14px; background: var(--panel);
+  animation: menu-item-in 320ms var(--ease) backwards; animation-delay: calc(min(var(--i, 0), 11) * 50ms + 120ms);
+}
+.jam-member.is-you { box-shadow: inset 0 0 0 1px var(--line); }
+.jam-avatar {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--groove); color: var(--text); font-weight: 800; font-size: 15px;
+}
+.jam-avatar.is-host { background: var(--accent); color: var(--accent-ink); }
+.jam-member-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+.jam-member-tag { flex: none; color: var(--muted); font-size: 12.5px; font-weight: 600; }
+
+.jam-switch { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 2px; text-align: left; color: var(--text); }
+.jam-switch-label { flex: 1; font-size: 15px; font-weight: 600; }
+.jam-note { margin-top: 2px; font-size: 13.5px; }
+
+.jam-leave { width: 100%; margin-top: 4px; background: rgba(255, 122, 89, .14); color: var(--danger); }
+.jam-leave:active .icon { transform: translateX(3px); }
+
+.jam-clip { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; }
+
+@keyframes jam-letter-in { from { opacity: 0; transform: translateY(10px) scale(.85); } }
+@keyframes jam-beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.35); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .jam-step, .jam-letter, .jam-member, .jam-error, .jam-error .icon, .jam-dot.is-on { animation: none; }
+  .jam-spinner { animation-duration: 1600ms; }
+}
+.jam-body .btn-ghost { background: var(--line); }
+.switch.is-flipped::after { animation: jam-knob-off 300ms var(--spring); }
+.switch.is-on.is-flipped::after { animation-name: jam-knob-on; }
+@keyframes jam-knob-on { from { transform: translateX(0); } }
+@keyframes jam-knob-off { from { transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) { .switch.is-flipped::after { animation: none; } }

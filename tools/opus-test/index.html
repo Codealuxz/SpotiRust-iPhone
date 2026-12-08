@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test Opus</title>
+<style>
+  body { font: 15px/1.5 -apple-system, system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: 16px; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+  .ok { color: #6c6; } .ko { color: #e66; }
+</style>
+</head>
+<body>
+<pre id="log"></pre>
+<script src="vendor/ogg-opus-decoder.min.js"></script>
+<script>
+const SAMPLE = new URLSearchParams(location.search).get('file') || 'sample.webm';
+const results = {};
+window.__results = results;
+const out = document.getElementById('log');
+
+function log(key, value, good) {
+  results[key] = value;
+  const line = document.createElement('div');
+  line.className = good === undefined ? '' : good ? 'ok' : 'ko';
+  line.textContent = `${key} : ${typeof value === 'string' ? value : JSON.stringify(value)}`;
+  out.appendChild(line);
+}
+
+async function run() {
+  log('userAgent', navigator.userAgent);
+  const probe = document.createElement('audio');
+  for (const type of ['audio/ogg; codecs=opus', 'audio/ogg', 'audio/webm; codecs=opus', 'audio/x-caf; codecs=opus', 'audio/mp4; codecs=opus']) {
+    const answer = probe.canPlayType(type);
+    log(`canPlayType(${type})`, answer || '(vide)', !!answer);
+  }
+
+  let bytes;
+  try {
+    const res = await fetch(SAMPLE);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    bytes = await res.arrayBuffer();
+    log('fichier', `${bytes.byteLength} octets`, true);
+  } catch (error) {
+    log('fichier', `absent (${error.message})`, false);
+    return done();
+  }
+
+  await new Promise((resolve) => {
+    const audio = new Audio();
+    const timer = setTimeout(() => { log('<audio> métadonnées', 'délai dépassé', false); resolve(); }, 8000);
+    audio.onloadedmetadata = () => { clearTimeout(timer); log('<audio> durée', audio.duration, Number.isFinite(audio.duration)); resolve(); };
+    audio.onerror = () => { clearTimeout(timer); log('<audio> erreur', audio.error?.code ?? 'inconnue', false); resolve(); };
+    audio.src = URL.createObjectURL(new Blob([bytes], { type: SAMPLE.endsWith('.webm') ? 'audio/webm' : 'audio/ogg' }));
+  });
+
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    const buffer = await ctx.decodeAudioData(bytes.slice(0));
+    log('decodeAudioData natif', { duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels }, true);
+  } catch (error) {
+    log('decodeAudioData natif', `échec (${error?.message || error})`, false);
+  }
+
+  try {
+    const decoder = new window['ogg-opus-decoder'].OggOpusDecoder();
+    await decoder.ready;
+    const started = performance.now();
+    const { channelData, samplesDecoded, sampleRate } = await decoder.decodeFile(new Uint8Array(bytes));
+    log('ogg-opus-decoder (WASM)', { duration: samplesDecoded / sampleRate, sampleRate, channels: channelData.length, ms: Math.round(performance.now() - started) }, samplesDecoded > 0);
+    decoder.free();
+  } catch (error) {
+    log('ogg-opus-decoder (WASM)', `échec (${error?.message || error})`, false);
+  }
+  done();
+}
+
+function done() { results.done = true; log('terminé', 'oui'); fetch('/result', { method: 'POST', body: JSON.stringify(results) }).catch((error) => log('envoi', error.message, false)); }
+run();
+</script>
+</body>
+</html>

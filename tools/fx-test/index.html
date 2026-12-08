@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test effets</title>
+<style>
+  body { font: 13px -apple-system, sans-serif; background: #111; color: #ddd; margin: 12px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border-bottom: 1px solid #333; padding: 3px 4px; text-align: left; }
+  .ok { color: #6c6; } .ko { color: #e66; }
+  button { font-size: 16px; padding: 10px 14px; margin: 4px 0; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<button id="live">Test temps réel</button>
+<pre id="env"></pre>
+<table><thead><tr><th>Cas</th><th>Moteur</th><th>Natif</th><th>Attendu</th></tr></thead><tbody id="rows"></tbody></table>
+<pre id="log"></pre>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
