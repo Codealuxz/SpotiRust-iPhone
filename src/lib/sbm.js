@@ -1,6 +1,7 @@
 import { CapacitorHttp } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { OAuthClient } from './oauth.js';
+import { ApiError, detailOf } from './api-error.js';
 import { SBM, MATCH_RETRY_AFTER_MS } from './config.js';
 import { pickMatch, searchQuery, rankCandidates } from './match.js';
 
@@ -22,11 +23,17 @@ async function throttle() {
 
 async function request(path, options = {}, attempt = 0) {
   await throttle();
-  const res = await CapacitorHttp.get({
-    url: SBM.api + path,
-    headers: { Authorization: `Bearer ${await sbmAuth.accessToken()}` },
-    ...options,
-  });
+  let res;
+  try {
+    res = await CapacitorHttp.get({
+      url: SBM.api + path,
+      headers: { Authorization: `Bearer ${await sbmAuth.accessToken()}` },
+      ...options,
+    });
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError({ service: "SB'Music", path, status: 0, detail: error.message });
+  }
   if (res.status === 401 && attempt === 0) {
     await sbmAuth.refresh();
     return request(path, options, 1);
@@ -36,7 +43,10 @@ async function request(path, options = {}, attempt = 0) {
     await new Promise((r) => setTimeout(r, wait * 1000));
     return request(path, options, attempt + 1);
   }
-  if (res.status !== 200) throw new Error(`SB'Music ${res.status}`);
+  if (res.status !== 200) {
+    const retryAfter = res.headers?.['Retry-After'] ?? res.headers?.['retry-after'] ?? null;
+    throw new ApiError({ service: "SB'Music", path, status: res.status, detail: options.responseType ? null : detailOf(res.data), retryAfter });
+  }
   return res.data;
 }
 

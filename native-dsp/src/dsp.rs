@@ -61,6 +61,12 @@ const VINYL_WARMTH_HZ: f32 = 9_000.0;
 const VINYL_GATE_LEVEL: f32 = 0.004;
 const VINYL_GATE_SECONDS: f32 = 0.08;
 
+// Garde des graves : quand le grave fait déborder la sortie, on tasse le grave seul au lieu de laisser le limiteur
+// baisser tout le titre (voix et aigus « pompés » à chaque kick).
+const BASS_GUARD_CROSSOVER_HZ: f32 = 150.0;
+const BASS_GUARD_RELEASE_SECONDS: f32 = 0.15;
+const BASS_GUARD_MIN_GAIN: f32 = 0.2;
+
 const LIMITER_LOOKAHEAD_SECONDS: f32 = 0.002;
 const LIMITER_RELEASE_SECONDS: f32 = 0.25;
 
@@ -390,6 +396,54 @@ impl Reverb {
     }
 }
 
+/// Séparation grave / reste en un pôle : la somme des deux redonne exactement l'entrée, la garde est transparente
+/// tant que rien ne déborde.
+struct BassGuard {
+    low: [f32; 2],
+    coefficient: f32,
+    gain: f32,
+    release_rate: f32,
+}
+
+impl BassGuard {
+    fn new(sample_rate: f32) -> Self {
+        Self {
+            low: [0.0; 2],
+            coefficient: 1.0 - (-std::f32::consts::TAU * BASS_GUARD_CROSSOVER_HZ / sample_rate).exp(),
+            gain: 1.0,
+            release_rate: 1.0 - (-1.0 / (BASS_GUARD_RELEASE_SECONDS * sample_rate)).exp(),
+        }
+    }
+
+    fn process(&mut self, frame: [f32; 2]) -> [f32; 2] {
+        let mut required = 1.0f32;
+        let mut high = [0.0f32; 2];
+        for channel in 0..2 {
+            self.low[channel] += (frame[channel] - self.low[channel]) * self.coefficient;
+            let low = self.low[channel];
+            high[channel] = frame[channel] - low;
+            let peak = (high[channel] + low * self.gain).abs();
+            // Seul le grave qui pousse dans le même sens que le reste fait déborder : c'est lui qu'on réduit.
+            if peak > CEILING && low.abs() > f32::EPSILON && low.signum() == (high[channel] + low).signum() {
+                let room = (CEILING - high[channel].abs()).max(0.0);
+                required = required.min(room / low.abs());
+            }
+        }
+        let required = required.clamp(BASS_GUARD_MIN_GAIN, 1.0);
+        self.gain = if required < self.gain { required } else { (self.gain + (1.0 - self.gain) * self.release_rate).min(1.0) };
+        if self.gain >= 1.0 - SETTLED_RATIO {
+            self.gain = 1.0;
+            return frame;
+        }
+        array::from_fn(|channel| high[channel] + self.low[channel] * self.gain)
+    }
+
+    fn clear(&mut self) {
+        self.low = [0.0; 2];
+        self.gain = 1.0;
+    }
+}
+
 /// Limiteur à anticipation : le gain nécessaire est tenu pendant la fenêtre puis moyenné sur elle,
 /// de sorte qu'il est déjà atteint quand la crête sort de la ligne à retard.
 struct Limiter {
@@ -698,6 +752,7 @@ pub struct Processor {
     vinyl_amount: Smoothed,
     vinyl: Vinyl,
     leveler: Leveler,
+    bass_guard: BassGuard,
     limiter: Limiter,
     // Un effet dosé à zéro n'est pas calculé ; ses lignes à retard sont vidées une fois en s'arrêtant.
     reverb_live: bool,
@@ -740,6 +795,7 @@ impl Processor {
             vinyl_amount: per_block(0.0),
             vinyl: Vinyl::new(sample_rate),
             leveler: Leveler::new(sample_rate),
+            bass_guard: BassGuard::new(sample_rate),
             limiter: Limiter::new(sample_rate),
             reverb_live: false,
             echo_live: false,
@@ -826,7 +882,7 @@ impl Processor {
             [mid + side, mid - side]
         };
         let mixed = if self.vinyl_amount.value == 0.0 { mixed } else { self.vinyl.process(mixed, self.vinyl_amount.value, self.target.vinyl_speed, self.target.vinyl_volume) };
-        let mixed = self.place(mixed);
+        let mixed = self.bass_guard.process(self.place(mixed));
         let [left, right] = self.limiter.process(mixed);
         if left.is_finite() && right.is_finite() {
             (left, right)
@@ -919,8 +975,48 @@ impl Processor {
         self.bands.iter_mut().chain([&mut self.bass, &mut self.lowpass]).for_each(|filter| filter.state = [[0.0; 2]; 2]);
         self.echo.clear();
         self.reverb.clear();
+        self.bass_guard.clear();
         self.limiter.clear();
         self.leveler.clear();
+    }
+}
+
+#[cfg(test)]
+mod bass_guard_tests {
+    use super::*;
+
+    // Un kick qui déborde ne doit tasser que le grave : la voix (aigu) garde son niveau.
+    #[test]
+    fn heavy_bass_keeps_treble_level() {
+        let sample_rate = 48_000.0;
+        let mut guard = BassGuard::new(sample_rate);
+        let mut treble_in = 0.0f64;
+        let mut treble_out = 0.0f64;
+        let mut peak = 0.0f32;
+        let mut hp_in = 0.0f32;
+        let mut hp_out = 0.0f32;
+        let mut prev_in = 0.0f32;
+        let mut prev_out = 0.0f32;
+        for n in 0..(sample_rate as usize) {
+            let t = n as f32 / sample_rate;
+            let bass = 1.1 * (TAU as f32 * 50.0 * t).sin();
+            let treble = 0.3 * (TAU as f32 * 3_000.0 * t).sin();
+            let input = bass + treble;
+            let [out, _] = guard.process([input, input]);
+            peak = peak.max(out.abs());
+            // Passe-haut grossier : différence entre échantillons, l'aigu domine.
+            hp_in = input - prev_in;
+            hp_out = out - prev_out;
+            prev_in = input;
+            prev_out = out;
+            if n > 24_000 {
+                treble_in += f64::from(hp_in * hp_in);
+                treble_out += f64::from(hp_out * hp_out);
+            }
+        }
+        assert!(peak <= CEILING + 0.05, "crête {peak}");
+        let ratio = (treble_out / treble_in).sqrt();
+        assert!(ratio > 0.9, "aigu tassé : {ratio}");
     }
 }
 

@@ -1,4 +1,5 @@
 import { CapacitorHttp } from '@capacitor/core';
+import { ApiError } from './api-error.js';
 
 // Même ordre que le bureau (app/src/lyrics.rs) : LRCLIB, NetEase pour la synchro, puis le texte seul (LRCLIB, lyrics.ovh).
 const LRCLIB_GET = 'https://lrclib.net/api/get';
@@ -54,7 +55,7 @@ async function fetchJson(url, params, timeoutMs) {
   try {
     const res = await (limit ? Promise.race([request, limit]) : request);
     if (res.status === 404) return null;
-    if (res.status < 200 || res.status >= 300) throw new Error(`statut ${res.status}`);
+    if (res.status < 200 || res.status >= 300) throw new ApiError({ service: 'Paroles', action: 'recherche des paroles', path: new URL(url).pathname, status: res.status });
     return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
   } finally {
     clearTimeout(timer);

@@ -28,6 +28,8 @@ const STAGGER_MAX = 12;
 const EMPTY_LINE = '· · ·';
 const REPEAT_FROM_REMOTE = { off: 'off', context: 'all', track: 'one' };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+// Téléphone couché : le lecteur passe en mode scène (pochette + paroles côte à côte).
+const stageQuery = matchMedia('(orientation: landscape) and (max-height: 600px)');
 const clamp01 = (value) => Math.min(Math.max(value, 0), 1);
 
 function artistLinks(track, openArtist, className) {
@@ -72,6 +74,9 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
     activeWord: -1,
     lyricsHoldUntil: 0,
     queueToken: 0,
+    stage: false,
+    stageOpened: false,
+    stageDismissed: false,
   };
   const current = () => connect.nowTrack;
   const isPaused = () => connect.isPaused();
@@ -177,8 +182,10 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
 
   const panes = [nowPane, lyricsPane, queuePane];
   const track = h('div', { class: 'np-track' }, ...panes);
+  const stageClose = h('button', { class: 'icon-btn np-stage-close', 'aria-label': 'Fermer le lecteur', onclick: () => close() }, icon('down', 26));
   const root = h('div', { class: 'np', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Lecture en cours' },
     bg,
+    stageClose,
     h('div', { class: 'np-sheet' }, head, tabs, h('div', { class: 'np-viewport' }, track)));
 
   function shuffleOn() { return connect.remote ? connect.remote.shuffle : player.shuffle; }
@@ -194,7 +201,7 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
     state.tab = index;
     root.style.setProperty('--np-tab', index);
     tabButtons.forEach((btn, i) => btn.setAttribute('aria-selected', String(i === index)));
-    panes.forEach((pane, i) => { pane.inert = i !== index; });
+    panes.forEach((pane, i) => { pane.inert = state.stage ? pane === queuePane : i !== index; });
     if (TABS[index].id === 'lyrics') {
       state.activeLine = -1;
       state.lyricsHoldUntil = 0;
@@ -215,7 +222,24 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
       progress.set(total ? clamp01(position / total) : 0);
       paintTimes(position, total);
     }
-    if (TABS[state.tab].id === 'lyrics') updateLyrics(false);
+    if (lyricsShown()) updateLyrics(false);
+  }
+
+  function lyricsShown() { return state.stage || TABS[state.tab].id === 'lyrics'; }
+
+  function applyStage() {
+    state.stage = stageQuery.matches;
+    state.stageDismissed = false;
+    root.classList.toggle('np-stage', state.stage);
+    selectTab(state.tab);
+    if (state.stage && !state.open && current()) {
+      state.stageOpened = true;
+      open();
+    } else if (!state.stage && state.stageOpened) {
+      state.stageOpened = false;
+      close();
+    }
+    if (state.open) requestAnimationFrame(() => updateLyrics(true));
   }
 
   function loop() {
@@ -273,9 +297,11 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
     state.trackId = now?.id ?? null;
     renderRemote();
     crossfadeBackground(bgLayers, now?.cover ?? null);
-    artImg.classList.remove('is-loaded');
     art.classList.toggle('is-empty', !now?.cover);
-    if (now?.cover) artImg.src = now.cover;
+    // Même pochette (titre suivant du même album) : pas de nouvel événement load, l'image reste affichée.
+    const sameArt = now?.cover && artImg.getAttribute('src') === now.cover && artImg.complete;
+    artImg.classList.toggle('is-loaded', Boolean(sameArt));
+    if (now?.cover) { if (!sameArt) artImg.src = now.cover; }
     else artImg.removeAttribute('src');
     title.textContent = now?.name ?? 'Aucun titre';
     artists.replaceChildren(...(now ? artistLinks(now, openArtist, 'np-artist') : []));
@@ -290,6 +316,10 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
     paintTimes(0, connect.duration());
     loadLyrics(now);
     renderQueue(TABS[state.tab].id === 'queue');
+    if (state.stage && !state.open && now && !state.stageDismissed) {
+      state.stageOpened = true;
+      open();
+    }
   }
 
   // Les horodatages valent pour un enregistrement précis : on cherche celui de la durée réellement jouée.
@@ -301,6 +331,7 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
   }
 
   function lyricsMessage(iconName, text, action = null) {
+    root.classList.remove('np-has-lyrics');
     lyricsBody.replaceChildren(h('div', { class: 'np-empty' }, icon(iconName, 30), h('p', {}, text), action));
   }
 
@@ -314,6 +345,7 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
     state.activeLine = -1;
     state.activeWord = -1;
     if (!now) return lyricsMessage('lyrics', 'Aucun titre en cours.');
+    root.classList.remove('np-has-lyrics');
     lyricsBody.replaceChildren(h('p', { class: 'np-lyrics-loading' }, 'Chargement des paroles…'));
     let result;
     try {
@@ -352,6 +384,7 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
     if (result.synced?.length) {
       const nodes = result.synced.map(lyricsLine);
       state.lyrics = { kind: 'synced', lines: result.synced, nodes };
+      root.classList.add('np-has-lyrics');
       lyricsBody.replaceChildren(h('div', { class: 'np-lines' }, ...nodes), credit(result));
       placeLines(-1);
       updateLyrics(true);
@@ -360,6 +393,7 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
     if (result.plain) {
       const block = h('p', { class: 'np-plain' }, result.plain);
       state.lyrics = { kind: 'plain', block };
+      root.classList.add('np-has-lyrics');
       lyricsBody.replaceChildren(block, credit(result));
       return;
     }
@@ -637,13 +671,15 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
     tick();
     root.inert = false;
     root.classList.add('is-open');
-    if (TABS[state.tab].id === 'lyrics') updateLyrics(true);
+    if (lyricsShown()) updateLyrics(true);
     ensureLoop();
   }
 
   function close() {
     if (!state.open) return;
     state.open = false;
+    state.stageOpened = false;
+    state.stageDismissed = state.stage;
     root.classList.remove('is-open');
     root.inert = true;
     cancelAnimationFrame(state.raf);
@@ -654,6 +690,8 @@ export function createNowPlaying({ player, connect, openDevices, saveButton, ope
   selectTab(0);
   renderTrack(current());
   renderControls();
+  stageQuery.addEventListener('change', applyStage);
+  if (stageQuery.matches) applyStage();
 
   return { el: root, open, close, isOpen: () => state.open, refreshLike };
 }

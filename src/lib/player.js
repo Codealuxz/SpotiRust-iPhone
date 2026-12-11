@@ -10,7 +10,11 @@ import { crossfade } from './crossfade.js';
 const SEEK_STEP_S = 10;
 const RESTART_AFTER_S = 3;
 // Titres prêts d'avance côté natif : iOS peut endormir le JS en arrière-plan, le natif enchaîne seul.
-const NATIVE_AHEAD = 2;
+const NATIVE_AHEAD = 3;
+// La recherche SB'Music est gardée en cache : la faire tôt pour les titres suivants rend chaque saut plus rapide.
+const RESOLVE_AHEAD = 10;
+// Au-delà, le titre demandé n'est visiblement pas prêt : on coupe l'ancien pour que le son colle à la pochette.
+const SWITCH_PAUSE_MS = 150;
 
 function shuffled(items) {
   const copy = [...items];
@@ -25,6 +29,7 @@ export class Player extends EventTarget {
   constructor() {
     super();
     this.native = nativePlayback;
+    this.startAt = 0;
     this.ahead = this.native ? NATIVE_AHEAD : PREFETCH_AHEAD;
     this.queue = [];
     this.original = [];
@@ -184,6 +189,19 @@ export class Player extends EventTarget {
     this.updatePositionState();
   }
 
+  // La page a été rechargée (iOS libère la WebView en arrière-plan) alors que le natif garde le titre en pause :
+  // on reprend sa file au lieu de tout relancer depuis le début.
+  adoptNative(tracks, index, source = null) {
+    this.source = source;
+    this.original = tracks;
+    this.queue = [...tracks];
+    this.index = index;
+    this.loadToken++;
+    this.emit('queue');
+    this.emit('track', { track: this.queue[index], status: 'playing', match: { id: this.audio.src } });
+    this.prefetchAround(index);
+  }
+
   async playQueue(tracks, startIndex, source = null) {
     await this.ensureGraph();
     this.source = source;
@@ -303,7 +321,10 @@ export class Player extends EventTarget {
     this.emit('track', { track, status: 'loading' });
     this.updateMetadata(track);
     try {
-      const audio = await this.fetchAudio(track);
+      const job = this.fetchAudio(track);
+      const settled = await Promise.race([job.then(() => true, () => true), new Promise((resolve) => setTimeout(resolve, SWITCH_PAUSE_MS, false))]);
+      if (!settled && token === this.loadToken && !this.audio.paused) this.audio.pause();
+      const audio = await job;
       if (token !== this.loadToken) return;
       if (!audio) {
         this.emit('track', { track, status: 'missing' });
@@ -313,7 +334,9 @@ export class Player extends EventTarget {
         this.audio.playbackRate = this.fx.rate;
         this.audio.preservesPitch = this.fx.preservePitch;
         this.syncRepeat();
-        await this.audio.open(this.nativeItem(track, audio.id), { autoplay: true });
+        const position = this.startAt;
+        this.startAt = 0;
+        await this.audio.open(this.nativeItem(track, audio.id), { autoplay: true, position });
       } else {
         for (const element of [this.fxAudio, this.plainAudio]) if (element !== this.audio) element.pause();
         this.audio.src = audio.url;
@@ -323,6 +346,8 @@ export class Player extends EventTarget {
         this.audio.webkitPreservesPitch = this.fx.preservePitch;
         this.wake();
         await this.audio.play();
+        if (this.startAt > 0) this.audio.currentTime = this.startAt;
+        this.startAt = 0;
       }
       this.emit('track', { track, status: 'playing', match: audio.match });
       this.releaseFar();
@@ -353,6 +378,18 @@ export class Player extends EventTarget {
       }));
     }
     if (this.native) Promise.all(jobs).then((ready) => this.pushUpcoming(index, ready)).catch((error) => console.warn('File native non transmise', error));
+    this.resolveAhead(index);
+  }
+
+  // Une recherche à la fois : SB'Music limite le rythme, et le son des titres proches passe avant.
+  async resolveAhead(index) {
+    const token = this.loadToken;
+    const targets = [this.trackAt(index - 1)];
+    for (let i = this.ahead + 1; i <= RESOLVE_AHEAD; i++) targets.push(this.trackAt(index + i));
+    for (const track of targets) {
+      if (!track || token !== this.loadToken) continue;
+      await resolveTrack(track).catch((error) => console.warn('Recherche anticipée impossible', error));
+    }
   }
 
   // Seuls les titres déjà préparés, à la suite et sans trou, partent côté natif.
@@ -374,8 +411,9 @@ export class Player extends EventTarget {
     this.loadToken++;
     this.index = index;
     const track = this.queue[index];
-    const audio = await this.fetchAudio(track);
-    this.emit('track', { track, status: 'playing', match: audio?.match });
+    // Le son a déjà changé côté natif : l'interface suit tout de suite, sans attendre une recherche SB'Music.
+    this.emit('track', { track, status: 'playing', match: { id: item.id } });
+    this.updateMetadata(track);
     this.releaseFar();
     this.prefetchAround(index);
   }

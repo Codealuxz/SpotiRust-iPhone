@@ -1,4 +1,5 @@
 import { CapacitorHttp } from '@capacitor/core';
+import { ApiError } from './api-error.js';
 import { plain, wait } from './prefs.js';
 
 // Deezer (gratuit, sans compte) remplace ce que Spotify ne donne plus : styles des artistes, artistes proches, sorties.
@@ -38,7 +39,7 @@ function fetchData(path, params) {
     if (Date.now() < restingUntil) throw new Error('Deezer au repos');
     const res = await CapacitorHttp.get({ url: `${API}${path}`, params: Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) });
     await wait(GAP_MS);
-    if (res.status < 200 || res.status >= 300) throw new Error(`Deezer statut ${res.status}`);
+    if (res.status < 200 || res.status >= 300) throw new ApiError({ service: 'Deezer', action: 'infos du titre', path, status: res.status });
     const body = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
     if (body?.error) {
       restingUntil = Date.now() + COOLDOWN_MS;

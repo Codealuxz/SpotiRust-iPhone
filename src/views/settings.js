@@ -10,6 +10,7 @@ import {
 } from '../lib/theme.js';
 import { pageHeader, section } from './common.js';
 import { promptSheet } from './sheet.js';
+import { openErrorLog } from './errors.js';
 import { importSessions } from '../lib/session-import.js';
 import { HAPTIC_STRENGTHS, MUSIC_DETAILS, MUSIC_DELAY, readHapticPrefs, writeHapticPrefs, previewHaptic } from '../lib/haptics.js';
 import { appleHapticsState, onAppleHaptics } from '../lib/apple-haptics.js';
@@ -416,7 +417,9 @@ export function renderSettings(container, ctx, focus = null) {
       stageSection(),
       hapticSection(),
       accounts,
-      section('Stockage', h('div', { class: 'settings-group' }, storageRow('Titres SB\'Music gardés', 'audio', 'audioBytes'), storageRow('Données Spotify', 'api', 'apiBytes')))),
+      section('Stockage', h('div', { class: 'settings-group' }, storageRow('Titres SB\'Music gardés', 'audio', 'audioBytes'), storageRow('Données Spotify', 'api', 'apiBytes'))),
+      section('Diagnostic', h('div', { class: 'settings-group' },
+        settingRow('Erreurs récentes', 'Ce que Spotify ou SB\'Music ont refusé, avec le code et le message exact.', h('button', { type: 'button', class: 'chip', onclick: openErrorLog }, 'Voir'))))),
   );
   return () => {
     sync.dispose();

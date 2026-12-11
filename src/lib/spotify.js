@@ -2,6 +2,7 @@ import { CapacitorHttp } from '@capacitor/core';
 import { OAuthClient } from './oauth.js';
 import { SPOTIFY } from './config.js';
 import { cachedApi, invalidateApi, clearCache } from './cache.js';
+import { ApiError, detailOf } from './api-error.js';
 
 const PAGE_SIZE = 50;
 // Spotify plafonne la recherche à 10 résultats par type pour les apps en mode développement.
@@ -38,13 +39,20 @@ const stringParams = (params) => params && Object.fromEntries(Object.entries(par
 
 async function call(method, path, { params, data, retried = false } = {}) {
   const url = path.startsWith('http') ? path : SPOTIFY.api + path;
-  const res = await CapacitorHttp.request({
-    method,
-    url,
-    params: stringParams(params),
-    data,
-    headers: { Authorization: `Bearer ${await spotifyAuth.accessToken()}`, ...(data ? { 'Content-Type': 'application/json' } : {}) },
-  });
+  const route = url.startsWith(SPOTIFY.api) ? url.slice(SPOTIFY.api.length) : path;
+  let res;
+  try {
+    res = await CapacitorHttp.request({
+      method,
+      url,
+      params: stringParams(params),
+      data,
+      headers: { Authorization: `Bearer ${await spotifyAuth.accessToken()}`, ...(data ? { 'Content-Type': 'application/json' } : {}) },
+    });
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError({ service: 'Spotify', path: route, status: 0, detail: error.message });
+  }
   if (res.status === 401 && !retried) {
     await spotifyAuth.refresh();
     return call(method, path, { params, data, retried: true });
@@ -54,9 +62,8 @@ async function call(method, path, { params, data, retried = false } = {}) {
     return call(method, path, { params, data, retried: true });
   }
   if (res.status < 200 || res.status >= 300) {
-    const error = new Error(`Spotify ${res.status} sur ${path.split('?')[0]}`);
-    error.status = res.status;
-    throw error;
+    const retryAfter = res.headers?.['Retry-After'] ?? res.headers?.['retry-after'] ?? null;
+    throw new ApiError({ service: 'Spotify', path: route, status: res.status, detail: detailOf(res.data), retryAfter });
   }
   return res.data;
 }

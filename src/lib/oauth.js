@@ -2,6 +2,7 @@ import { CapacitorHttp } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { readSecret, writeSecret, forgetSecret } from './secure.js';
+import { ApiError, detailOf } from './api-error.js';
 
 const EXPIRY_MARGIN_MS = 60_000;
 function base64url(bytes) {
@@ -33,13 +34,24 @@ function waitForRedirect(redirectUri) {
   });
 }
 
-async function postForm(url, fields) {
-  const res = await CapacitorHttp.post({
-    url,
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    data: new URLSearchParams(fields).toString(),
-  });
-  if (res.status !== 200) throw new Error(`Jeton refusé (${res.status} ${res.data?.error ?? ''})`);
+// invalid_grant : session révoquée ou utilisée ailleurs (le PC a fait un refresh avec le même jeton).
+const GRANT_HINTS = { invalid_grant: 'session révoquée ou expirée, reconnecte-toi', invalid_client: 'identifiant d’app refusé (client ID ou secret incorrect)' };
+
+async function postForm(url, fields, service, action) {
+  let res;
+  try {
+    res = await CapacitorHttp.post({
+      url,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      data: new URLSearchParams(fields).toString(),
+    });
+  } catch (error) {
+    throw new ApiError({ service, action, status: 0, detail: error.message });
+  }
+  if (res.status !== 200) {
+    const body = typeof res.data === 'string' ? (() => { try { return JSON.parse(res.data); } catch { return null; } })() : res.data;
+    throw new ApiError({ service, action, status: res.status, detail: GRANT_HINTS[body?.error] ?? detailOf(res.data) });
+  }
   return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
 }
 
@@ -85,7 +97,7 @@ export class OAuthClient {
 
     const token = await postForm(this.tokenUrl, {
       grant_type: 'authorization_code', code, redirect_uri: this.redirectUri, code_verifier: verifier, ...(await this.clientFields(this.clientId)),
-    });
+    }, this.name, 'connexion');
     await this.store(token, null);
   }
 
@@ -116,7 +128,7 @@ export class OAuthClient {
     if (!this.session?.refreshToken) throw new Error(`Reconnecte-toi à ${this.name}`);
     this.refreshing ??= postForm(this.tokenUrl, {
       grant_type: 'refresh_token', refresh_token: this.session.refreshToken, ...(await this.clientFields()),
-    }).then((token) => this.store(token)).finally(() => { this.refreshing = null; });
+    }, this.name, 'renouvellement de la session').then((token) => this.store(token)).finally(() => { this.refreshing = null; });
     await this.refreshing;
   }
 

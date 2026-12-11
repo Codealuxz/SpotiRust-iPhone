@@ -23,7 +23,8 @@ const ERROR_TEXTS = {
   404: 'Appareil introuvable : il s’est peut-être déconnecté.',
 };
 
-export const describeError = (error) => ERROR_TEXTS[error?.status] ?? 'Commande refusée par Spotify.';
+// Le message de l'API dit déjà quoi et pourquoi ; les textes maison ne servent qu'aux erreurs sans détail.
+export const describeError = (error) => (error?.name === 'ApiError' ? error.message : ERROR_TEXTS[error?.status] ?? `Commande refusée par Spotify${error?.message ? ` : ${error.message}` : ''}.`);
 
 function uriWindow(tracks, index) {
   const start = Math.max(0, index - URIS_BEFORE);

@@ -118,8 +118,9 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
     private var inBackground = false
     private static let remotePollSeconds: TimeInterval = 15
     private static let remotePollPausedSeconds: TimeInterval = 30
-    // En pause, le moteur tourne encore à vide un moment : iOS garde l'app et le lecteur de l'écran verrouillé.
-    private static let keepAliveSeconds: TimeInterval = 30 * 60
+    // Un moteur qui tourne à vide fait croire à iOS que le son joue encore : l'écran verrouillé reste sur « lecture ».
+    // On le coupe dès la pause, puis on rend la session audio au bout d'un moment pour que le lecteur disparaisse.
+    private static let releaseSessionSeconds: TimeInterval = 10 * 60
     private var idleTimer: Timer?
 
     private struct Fade {
@@ -491,10 +492,23 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func keepAliveThenSleep() {
+        if engine.isRunning { engine.pause() }
         idleTimer?.invalidate()
-        idleTimer = Timer.scheduledTimer(withTimeInterval: Self.keepAliveSeconds, repeats: false) { [weak self] _ in
-            guard let self, !self.playing, !self.remoteMode else { return }
-            self.engine.pause()
+        idleTimer = Timer.scheduledTimer(withTimeInterval: Self.releaseSessionSeconds, repeats: false) { [weak self] _ in
+            guard let self, !self.playing, !(self.remoteMode && self.remotePlaying) else { return }
+            if self.engine.isRunning { self.engine.stop() }
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    // Lecture sur un autre appareil : le moteur n'a à tourner que si ce son-là joue.
+    private func followRemoteEngine() {
+        if remotePlaying {
+            idleTimer?.invalidate()
+            idleTimer = nil
+            _ = startEngine()
+        } else {
+            keepAliveThenSleep()
         }
     }
 
@@ -518,9 +532,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
             self.remotePosition = position
             self.remotePositionAt = Date()
             self.remotePlaying = isPlaying
-            self.idleTimer?.invalidate()
-            self.idleTimer = nil
-            _ = self.startEngine()
+            self.followRemoteEngine()
             self.setupCommands()
             if changed { self.describe(track) } else { self.publishPlayback() }
             call.resolve()
@@ -577,6 +589,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         remotePositionAt = Date()
         if action == "play" { remotePlaying = true }
         if action == "pause" { remotePlaying = false }
+        if action == "play" || action == "pause" { followRemoteEngine() }
         publishPlayback()
         URLSession.shared.dataTask(with: request) { [weak self] _, _, _ in
             DispatchQueue.main.async { self?.scheduleRemotePoll(after: 1.2) }
@@ -618,6 +631,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         if advance(forward: true) { return }
         pausedFrame = file?.length ?? 0
         stopNode()
+        keepAliveThenSleep()
         publishPlayback()
         emitState()
         notifyListeners("ended", data: state)
@@ -1046,6 +1060,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         remotePosition = (json["progress_ms"] as? Double ?? 0) / 1000
         remotePositionAt = Date()
         remotePlaying = json["is_playing"] as? Bool ?? false
+        followRemoteEngine()
         if let device = json["device"] as? [String: Any] {
             var next: [String: Any] = ["device": device["name"] as? String ?? "Appareil"]
             let volume = device["volume_percent"] as? Double

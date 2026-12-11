@@ -1,5 +1,8 @@
+import { apiErrorFor } from './lib/api-error.js';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const TOAST_MS = 3200;
+// Une erreur se lit plus lentement qu'une confirmation, et on peut vouloir la toucher.
+const TOAST_ERROR_MS = 6000;
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -161,16 +164,24 @@ export function formatTime(seconds) {
 }
 
 let toastTimer;
+// Une erreur d'API se touche pour voir son détail (service, action, code, message brut).
 export function toast(message, kind = 'info') {
   document.querySelector('.toast')?.remove();
-  const el = h('div', { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' },
-    kind === 'error' ? null : icon('check', 18), h('span', { class: 'toast-text' }, message));
+  const apiError = kind === 'error' ? apiErrorFor(String(message)) : null;
+  const el = h('div', { class: `toast toast-${kind} ${apiError ? 'is-tappable' : ''}`, role: kind === 'error' ? 'alert' : 'status' },
+    kind === 'error' ? null : icon('check', 18), h('span', { class: 'toast-text' }, message),
+    apiError ? h('span', { class: 'toast-more' }, 'Détails') : null);
+  if (apiError) el.addEventListener('click', () => {
+    clearTimeout(toastTimer);
+    el.remove();
+    window.dispatchEvent(new CustomEvent('spotirust:error-detail', { detail: apiError }));
+  });
   document.body.append(el);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     el.classList.add('toast-out');
     el.addEventListener('animationend', () => el.remove(), { once: true });
-  }, TOAST_MS);
+  }, kind === 'error' ? TOAST_ERROR_MS : TOAST_MS);
 }
 
 // Feuille d'actions en bas d'écran, fermée par le fond ou par un choix.

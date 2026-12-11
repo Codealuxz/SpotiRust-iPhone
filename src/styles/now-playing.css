@@ -249,3 +249,37 @@ button.dev-row:active .dev-icon .logo-gear { transform: rotate(45deg); }
 .np-queue-body [data-queue-row] { transition: transform 200ms var(--ease); }
 .np-queue-body .np-row.is-dragging { position: relative; z-index: 2; transition: none; background: var(--raised); border-radius: 14px; box-shadow: 0 12px 30px rgba(0, 0, 0, .4); }
 .np-queue-body .np-row.is-dragging .np-row-grip { color: var(--accent); }
+
+/* Mode scène : téléphone couché, pochette et commandes à gauche, paroles en grand à droite. */
+.np-stage-close { display: none; }
+.np.np-stage { border-radius: 0; }
+.np-stage .np-stage-close {
+  display: grid; position: absolute; z-index: 2;
+  top: max(env(safe-area-inset-top), 8px); left: max(env(safe-area-inset-left), 8px);
+  color: var(--muted); animation: fade-up 300ms var(--ease) both;
+}
+.np-stage .np-head, .np-stage .np-tabs { display: none; }
+.np-stage .np-sheet { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+.np-stage .np-track {
+  display: grid; grid-template-columns: minmax(0, 1fr); transform: none; transition: none;
+  max-width: 460px; margin: 0 auto;
+}
+.np-stage.np-has-lyrics .np-track { grid-template-columns: minmax(260px, 40%) minmax(0, 1fr); max-width: none; }
+.np-stage .np-pane-queue, .np-stage:not(.np-has-lyrics) .np-pane-lyrics { display: none; }
+.np-stage .np-pane { padding: 14px 20px max(env(safe-area-inset-bottom), 10px); }
+.np-stage .np-pane-now { display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+.np-stage .np-art { width: min(100%, calc(100vh - 232px)); margin: 0 auto 8px; border-radius: 14px; }
+.np-stage .np-title { font-size: 18px; }
+.np-stage .np-artists { font-size: 14px; }
+.np-stage .np-progress { margin-top: 2px; }
+.np-stage .np-scale { height: 36px; }
+.np-stage .np-times { margin-top: -4px; }
+.np-stage .np-transport { margin: 6px 0 0; }
+.np-stage .np-skip { width: 48px; height: 48px; }
+.np-stage .np-play { width: 56px; height: 56px; }
+.np-stage .np-device-row, .np-stage .np-remote, .np-stage .np-fx { display: none; }
+.np-stage .np-pane-lyrics { padding-left: 8px; padding-right: 28px; animation: fade-up 400ms var(--ease) both; }
+.np-stage .np-lines { padding: 30vh 0 50vh; }
+:root .np-stage .np-line { font-size: calc(34px * var(--stage-text, 1)); }
+.np-stage .np-plain { font-size: 26px; }
+@media (prefers-reduced-motion: reduce) { .np-stage .np-stage-close, .np-stage .np-pane-lyrics { animation: none; } }

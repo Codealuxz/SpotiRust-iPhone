@@ -8,6 +8,7 @@ import { Preferences } from '@capacitor/preferences';
 import { h, icon, logo, cover, toast, formatTime } from './ui.js';
 import { spotifyAuth, likedStates, setLiked } from './lib/spotify.js';
 import { importSessions as importPastedSessions } from './lib/session-import.js';
+import { openErrorDetail } from './views/errors.js';
 import { sbmAuth, SBM_SECRET_KEY, matchSuggestions, chooseMatch } from './lib/sbm.js';
 import { readSecret, writeSecret } from './lib/secure.js';
 import { Player } from './lib/player.js';
@@ -416,6 +417,12 @@ async function offerResume() {
   const last = await loadSaved(LAST_KEY);
   const track = last?.queue?.[last.index];
   if (!track) return;
+  const native = player.native ? await NativePlayer.getState().catch(() => null) : null;
+  if (native?.item?.key === track.id) {
+    state.source = last.source;
+    player.adoptNative(last.queue, last.index, last.source);
+    return;
+  }
   pendingResume = last;
   showMiniTrack(track);
   mini.progress.style.transform = `scaleX(${track.durationMs ? Math.min(1, last.position / (track.durationMs / 1000)) : 0})`;
@@ -424,12 +431,7 @@ async function offerResume() {
 async function resumeLast() {
   const last = pendingResume;
   pendingResume = null;
-  const seekOnce = ({ detail }) => {
-    if (detail.status !== 'playing') return;
-    player.removeEventListener('track', seekOnce);
-    if (last.position > 1) player.seek(last.position);
-  };
-  player.addEventListener('track', seekOnce);
+  player.startAt = last.position > 1 ? last.position : 0;
   await play(last.queue, last.index, last.source);
 }
 function buildMini() {
@@ -474,6 +476,8 @@ function showMiniTrack(track) {
     likedStates([track]).then((states) => { rememberLikes(states); refreshLikeButtons(); }, (error) => console.warn('État du like indisponible', error));
   }
 }
+
+window.addEventListener('spotirust:error-detail', ({ detail }) => openErrorDetail(detail));
 
 player.addEventListener('track', ({ detail }) => {
   const { track, status } = detail;

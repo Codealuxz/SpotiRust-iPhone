@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { streamAccess, refreshSbmToken } from './sbm.js';
+import { ApiError } from './api-error.js';
 
 const RATE_LIMIT_WAIT_MS = 10_000;
 const DOWNLOAD_ATTEMPTS = 3;
@@ -26,16 +27,24 @@ export async function prepareNative(id, blob) {
   return duration;
 }
 
+// Le natif rejette avec le code HTTP (ou « network ») : on le traduit comme les autres erreurs d'API.
+function nativeDownloadError(error) {
+  const action = 'téléchargement du son';
+  if (error.code === 'network') return new ApiError({ service: "SB'Music", action, status: 0, detail: error.message });
+  if (/^\d{3}$/.test(error.code ?? '')) return new ApiError({ service: "SB'Music", action, status: Number(error.code) });
+  return error;
+}
+
 export async function downloadNative(id) {
   for (let attempt = 1; ; attempt++) {
     try {
       const { duration } = await NativePlayer.prepare({ id, ...(await streamAccess(id)) });
       return duration;
     } catch (error) {
-      if (attempt >= DOWNLOAD_ATTEMPTS) throw error;
+      const retryable = (error.code === '401' || error.code === '429') && attempt < DOWNLOAD_ATTEMPTS;
+      if (!retryable) throw nativeDownloadError(error);
       if (error.code === '401') await refreshSbmToken();
-      else if (error.code === '429') await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_WAIT_MS));
-      else throw error;
+      else await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_WAIT_MS));
     }
   }
 }
@@ -51,6 +60,8 @@ export class NativeAudio extends EventTarget {
     this.syncedAt = performance.now();
     this.rate = 1;
     this.keepPitch = true;
+    this.itemKey = null;
+    this.opening = 0;
     NativePlayer.addListener('state', (state) => this.sync(state));
     NativePlayer.addListener('ended', (state) => {
       this.sync(state);
@@ -58,6 +69,7 @@ export class NativeAudio extends EventTarget {
     });
     NativePlayer.addListener('advance', ({ item, direction }) => {
       this.src = item.id;
+      this.itemKey = item.key;
       this.position = 0;
       this.syncedAt = performance.now();
       this.dispatchEvent(new CustomEvent('advance', { detail: { item, direction } }));
@@ -76,6 +88,11 @@ export class NativeAudio extends EventTarget {
   sync({ playing, position, duration, item }) {
     const wasPaused = this.paused;
     if (item?.id) this.src = item.id;
+    // Le JS a pu dormir pendant que l'écran verrouillé ou le natif changeait de titre : l'événement « advance » est alors perdu.
+    if (item?.key && item.key !== this.itemKey && !this.opening) {
+      this.itemKey = item.key;
+      this.dispatchEvent(new CustomEvent('advance', { detail: { item, direction: 0 } }));
+    }
     this.paused = !playing;
     if (Number.isFinite(position)) this.position = position;
     this.syncedAt = performance.now();
@@ -121,9 +138,18 @@ export class NativeAudio extends EventTarget {
 
   async open(item, { autoplay = true, position = 0 } = {}) {
     this.src = item.id;
+    this.itemKey = item.key;
     this.position = position;
     this.duration = NaN;
-    this.sync(await NativePlayer.load({ item, autoplay, position }));
+    this.opening++;
+    try {
+      const state = await NativePlayer.load({ item, autoplay, position });
+      this.opening--;
+      this.sync(state);
+    } catch (error) {
+      this.opening--;
+      throw error;
+    }
   }
 
   async play() {

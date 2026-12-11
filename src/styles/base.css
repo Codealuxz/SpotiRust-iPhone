@@ -28,6 +28,8 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+/* Sans ça, WebKit grossit le texte quand on passe en paysage et ne le remet pas toujours au retour. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   font: 500 15px/1.4 var(--body);
   -webkit-font-smoothing: antialiased;
@@ -210,3 +212,14 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.45); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
 }
+
+.toast.is-tappable { cursor: pointer; }
+.toast-more { flex: none; font-size: 12px; font-weight: 600; color: var(--accent); padding-left: 4px; }
+.error-detail { display: grid; gap: 14px; padding: 4px 4px 8px; }
+.error-summary { margin: 0; font-weight: 600; line-height: 1.4; }
+.error-facts .fact .fact-value { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.error-facts .fact .fact-label { flex: none; }
+.error-row { align-items: center; }
+.error-row-text { display: grid; gap: 2px; text-align: left; min-width: 0; }
+.error-row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.error-row-sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

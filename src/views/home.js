@@ -20,8 +20,16 @@ const FILTERS = [
   { id: 'artists', label: 'Artistes' },
 ];
 
+// Une section qui manque ne bloque pas l'accueil, mais on dit laquelle et pourquoi (une seule fois par chargement).
+let homeErrorShown = false;
+const HOME_ERROR_QUIET_MS = 30_000;
 const settle = (promise, what) => promise.catch((error) => {
   console.warn(`Accueil : ${what} indisponible`, error);
+  if (!homeErrorShown) {
+    homeErrorShown = true;
+    toast(error?.name === 'ApiError' ? error.message : `Accueil : ${what} indisponibles (${error?.message ?? 'erreur inconnue'})`, 'error');
+    setTimeout(() => { homeErrorShown = false; }, HOME_ERROR_QUIET_MS);
+  }
   return null;
 });
 
